@@ -2155,7 +2155,7 @@
       currentWord = pool[Math.floor(Math.random() * pool.length)];
 
       document.getElementById("word-prompt-romaji").textContent = currentWord.romaji.toUpperCase();
-      document.getElementById("word-prompt-meaning").textContent = `(${currentWord.meaning})`;
+      document.getElementById("word-prompt-meaning").textContent = "(tebak artinya...)";
 
       const canvasesWrap = document.getElementById("word-canvases");
       canvasesWrap.innerHTML = "";
@@ -2239,10 +2239,11 @@
       });
 
       renderAllWordCanvases();
+      document.getElementById("word-prompt-meaning").textContent = `(${currentWord.meaning})`;
       document.getElementById("word-score").textContent = `${wordCorrect}/${wordTotal}`;
       document.getElementById("word-feedback-text").innerHTML = allPass
-        ? `<strong>✓ Bagus!</strong> Kata yang benar: <strong>${currentWord.kana}</strong> (${currentWord.romaji} = ${currentWord.meaning}).`
-        : `<strong>✕ Belum semua pas.</strong> Bentuk benarnya: <strong>${currentWord.kana}</strong> (${currentWord.romaji}). Lihat bayangan di kotak!`;
+        ? `<strong>✓ Bagus!</strong> <strong>${currentWord.kana}</strong> (${currentWord.romaji}) — Artinya: <strong>${currentWord.meaning}</strong>.`
+        : `<strong>✕ Belum semua pas.</strong> Benarnya: <strong>${currentWord.kana}</strong> (${currentWord.romaji}) — Artinya: <strong>${currentWord.meaning}</strong>.`;
 
       document.getElementById("word-check-btn").classList.add("hidden");
       document.getElementById("word-next-btn").classList.remove("hidden");
