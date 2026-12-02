@@ -1355,6 +1355,7 @@
     let quizTotal = 0;
     let currentQuiz = null;
     let quizAnswered = false;
+    let quizDeck = [];
 
     let showWordBg = true;
     let wordCorrect = 0;
@@ -1362,6 +1363,7 @@
     let currentWord = null;
     let wordSlots = [];
     let wordAnswered = false;
+    let wordDeck = [];
 
     const canvas = document.getElementById("draw-canvas");
     const quizCanvas = document.getElementById("quiz-canvas");
@@ -1927,6 +1929,22 @@
       document.getElementById("quiz-mode-choice").className = `btn btn-sm${quizPreferOptions ? " btn-primary" : ""}`;
     }
 
+    function pickFromDeck(deckArr, pool, lastKey, keyFn) {
+      const poolMap = new Map(pool.map((item) => [keyFn(item), item]));
+      for (let i = deckArr.length - 1; i >= 0; i--) {
+        if (!poolMap.has(deckArr[i])) deckArr.splice(i, 1);
+      }
+      if (deckArr.length === 0) {
+        const fresh = shuffle(pool.map(keyFn));
+        if (fresh.length > 1 && fresh[0] === lastKey) {
+          [fresh[0], fresh[fresh.length - 1]] = [fresh[fresh.length - 1], fresh[0]];
+        }
+        deckArr.push(...fresh);
+      }
+      const nextKey = deckArr.shift();
+      return poolMap.get(nextKey) || pool[0];
+    }
+
     function nextQuizQuestion() {
       quizAnswered = false;
       quizStrokes = [];
@@ -1934,7 +1952,9 @@
       const pool = getQuizPool();
       const modeItems = getCurrentPackets().flatMap((p) => p.items);
 
-      const target = pool[Math.floor(Math.random() * pool.length)];
+      const lastKana = currentQuiz ? currentQuiz.target.kana : null;
+      const target = pickFromDeck(quizDeck, pool, lastKana, (it) => it.kana);
+      document.getElementById("quiz-pool-count").textContent = `${pool.length} Huruf (Sisa ${quizDeck.length})`;
       const rawCandidates = pool.length >= 4 ? pool : modeItems;
       const seenRomaji = new Set([target.romaji]);
       const uniqueDistractors = [];
@@ -2190,10 +2210,9 @@
       emptyMsg.classList.add("hidden");
       playArea.classList.remove("hidden");
 
-      const pool = currentWord && words.length > 1
-        ? words.filter((w) => w.kana !== currentWord.kana)
-        : words;
-      currentWord = pool[Math.floor(Math.random() * pool.length)];
+      const lastWordKana = currentWord ? currentWord.kana : null;
+      currentWord = pickFromDeck(wordDeck, words, lastWordKana, (w) => w.kana);
+      document.getElementById("word-pool-count").textContent = `${words.length} Kata (Sisa ${wordDeck.length})`;
 
       document.getElementById("word-prompt-romaji").textContent = currentWord.romaji.toUpperCase();
       document.getElementById("word-prompt-meaning").textContent = "(tebak artinya...)";
