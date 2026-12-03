@@ -636,6 +636,37 @@
       z-index: 1;
       margin: 8px 0;
     }
+
+    .drill-grid {
+      display: grid;
+      grid-template-columns: repeat(2, 1fr);
+      gap: 12px;
+      margin: 14px 0;
+      justify-items: center;
+    }
+
+    @media (min-width: 640px) {
+      .drill-grid {
+        grid-template-columns: repeat(5, 1fr);
+      }
+    }
+
+    .drill-canvas-frame {
+      width: 116px;
+      height: 116px;
+      border: 2px solid var(--border);
+      border-radius: 12px;
+      overflow: hidden;
+      background: var(--card);
+    }
+
+    .drill-canvas-frame canvas {
+      display: block;
+      width: 116px;
+      height: 116px;
+      touch-action: none;
+      cursor: crosshair;
+    }
   </style>
 </head>
 <body>
@@ -660,6 +691,9 @@
       </button>
       <button id="tab-wordquiz" type="button" role="tab" aria-selected="false" class="btn">
         📝 Tulis Kata
+      </button>
+      <button id="tab-drill5" type="button" role="tab" aria-selected="false" class="btn">
+        🎯 5 Huruf Acak
       </button>
       <button id="tab-roadmap" type="button" role="tab" aria-selected="false" class="btn">
         📅 Target 6 Bulan
@@ -847,7 +881,33 @@
       </div>
     </main>
 
-    <!-- TAB 4: 6-MONTH ROADMAP -->
+    <!-- TAB 4: 5-CHARACTER RANDOM DRILL -->
+    <main id="panel-drill5" class="hidden">
+      <div class="quiz-top">
+        <span style="font-size:13px; color:var(--muted); font-weight:600;">Semua huruf di paket terceklist keluar acak tanpa terlewat:</span>
+        <div style="display:flex; align-items:center; gap:10px; font-size:14px; font-weight:700;">
+          <span id="drill-pool-count" class="quiz-pool-badge">10 Huruf (Sisa 5)</span>
+          <span>✓ <strong id="drill-score">0/0</strong></span>
+        </div>
+      </div>
+
+      <div id="drill-packet-toggles" class="quiz-packets-grid"></div>
+
+      <div class="card">
+        <div id="drill-canvases" class="drill-grid"></div>
+
+        <div style="display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:10px; padding-top:10px; border-top:1px solid var(--border);">
+          <span id="drill-feedback-text" style="font-size:13px; color:var(--muted);">Gambar 5 huruf di atas sesuai romaji-nya, lalu klik <strong>✓ Cek 5 Huruf</strong>.</span>
+          <div style="display:flex; gap:8px; flex-shrink:0;">
+            <button id="drill-clear-btn" type="button" class="btn btn-sm">🧹 Hapus</button>
+            <button id="drill-check-btn" type="button" class="btn btn-sm btn-primary">✓ Cek 5 Huruf</button>
+            <button id="drill-next-btn" type="button" class="btn btn-sm btn-primary hidden">5 Huruf Berikutnya →</button>
+          </div>
+        </div>
+      </div>
+    </main>
+
+    <!-- TAB 5: 6-MONTH ROADMAP -->
     <main id="panel-roadmap" class="hidden">
       <div class="roadmap-banner">
         <div style="color:var(--muted);">
@@ -1365,6 +1425,13 @@
     let wordAnswered = false;
     let wordDeck = [];
 
+    let drillDeck = [];
+    let drillSlots = [];
+    let drillAnswered = false;
+    let drillCorrect = 0;
+    let drillTotal = 0;
+    let lastDrillKana = null;
+
     const canvas = document.getElementById("draw-canvas");
     const quizCanvas = document.getElementById("quiz-canvas");
 
@@ -1748,6 +1815,9 @@
       } else if (activeTab === "wordquiz") {
         renderWordPacketToggles();
         nextWordQuestion();
+      } else if (activeTab === "drill5") {
+        renderDrillPacketToggles();
+        nextDrillRound();
       }
     }
 
@@ -1811,12 +1881,14 @@
         draw: document.getElementById("panel-draw"),
         quiz: document.getElementById("panel-quiz"),
         wordquiz: document.getElementById("panel-wordquiz"),
+        drill5: document.getElementById("panel-drill5"),
         roadmap: document.getElementById("panel-roadmap")
       };
       const tabs = {
         draw: document.getElementById("tab-draw"),
         quiz: document.getElementById("tab-quiz"),
         wordquiz: document.getElementById("tab-wordquiz"),
+        drill5: document.getElementById("tab-drill5"),
         roadmap: document.getElementById("tab-roadmap")
       };
 
@@ -1848,12 +1920,16 @@
       } else if (mode === "wordquiz") {
         renderWordPacketToggles();
         nextWordQuestion();
+      } else if (mode === "drill5") {
+        renderDrillPacketToggles();
+        nextDrillRound();
       }
     }
 
     document.getElementById("tab-draw").addEventListener("click", () => switchTab("draw"));
     document.getElementById("tab-quiz").addEventListener("click", () => switchTab("quiz"));
     document.getElementById("tab-wordquiz").addEventListener("click", () => switchTab("wordquiz"));
+    document.getElementById("tab-drill5").addEventListener("click", () => switchTab("drill5"));
     document.getElementById("tab-roadmap").addEventListener("click", () => switchTab("roadmap"));
 
     function shuffle(arr) {
@@ -2358,6 +2434,153 @@
     document.getElementById("word-check-btn").addEventListener("click", handleWordCheck);
     document.getElementById("word-next-btn").addEventListener("click", nextWordQuestion);
 
+    function renderDrillPacketToggles() {
+      renderPacketToggleGrid("drill-packet-toggles", () => {
+        renderDrillPacketToggles();
+        nextDrillRound();
+      });
+    }
+
+    function renderAllDrillCanvases() {
+      drillSlots.forEach((slot) => {
+        renderCanvasSurface(slot.canvas, slot.strokes, drillAnswered ? slot.item.kana : null);
+      });
+    }
+
+    function nextDrillRound() {
+      drillAnswered = false;
+      const pool = getQuizPool();
+      const roundItems = [];
+      const roundKeys = new Set();
+
+      for (let i = 0; i < 5; i++) {
+        let item = pickFromDeck(drillDeck, pool, lastDrillKana, (it) => it.kana);
+        if (pool.length >= 5 && roundKeys.has(item.kana)) {
+          const swapIdx = drillDeck.findIndex((k) => !roundKeys.has(k));
+          if (swapIdx !== -1) {
+            const altKey = drillDeck.splice(swapIdx, 1)[0];
+            drillDeck.push(item.kana);
+            item = pool.find((it) => it.kana === altKey) || item;
+          }
+        }
+        roundItems.push(item);
+        roundKeys.add(item.kana);
+        lastDrillKana = item.kana;
+      }
+
+      document.getElementById("drill-pool-count").textContent = `${pool.length} Huruf (Sisa ${drillDeck.length})`;
+
+      const wrap = document.getElementById("drill-canvases");
+      wrap.innerHTML = "";
+      drillSlots = [];
+
+      roundItems.forEach((item) => {
+        const card = document.createElement("div");
+        card.className = "word-slot";
+
+        const romajiLabel = document.createElement("div");
+        romajiLabel.style.fontSize = "14px";
+        romajiLabel.style.fontWeight = "800";
+        romajiLabel.style.textTransform = "uppercase";
+        romajiLabel.textContent = item.romaji;
+
+        const frame = document.createElement("div");
+        frame.className = "drill-canvas-frame";
+
+        const c = document.createElement("canvas");
+        c.width = 200;
+        c.height = 200;
+
+        const slotObj = { item, strokes: [], canvas: c, badgeEl: null };
+        attachCanvasPointerHandlers(c, () => slotObj.strokes, () => {
+          renderCanvasSurface(slotObj.canvas, slotObj.strokes, drillAnswered ? slotObj.item.kana : null);
+        });
+
+        const footer = document.createElement("div");
+        footer.className = "word-slot-footer";
+        footer.style.width = "116px";
+
+        const status = document.createElement("span");
+        status.style.color = "var(--muted)";
+        status.style.fontWeight = "700";
+        status.textContent = "Tulis";
+        slotObj.badgeEl = status;
+
+        const clr = document.createElement("button");
+        clr.type = "button";
+        clr.className = "btn btn-sm";
+        clr.style.minHeight = "26px";
+        clr.style.padding = "2px 8px";
+        clr.textContent = "↺";
+        clr.title = "Hapus kotak ini";
+        clr.addEventListener("click", () => {
+          if (drillAnswered) return;
+          slotObj.strokes = [];
+          renderCanvasSurface(slotObj.canvas, slotObj.strokes, null);
+        });
+
+        frame.appendChild(c);
+        footer.appendChild(status);
+        footer.appendChild(clr);
+        card.appendChild(romajiLabel);
+        card.appendChild(frame);
+        card.appendChild(footer);
+        wrap.appendChild(card);
+
+        drillSlots.push(slotObj);
+        renderCanvasSurface(c, slotObj.strokes, null);
+      });
+
+      document.getElementById("drill-feedback-text").innerHTML =
+        "Gambar 5 huruf di atas sesuai romaji-nya, lalu klik <strong>✓ Cek 5 Huruf</strong>.";
+      document.getElementById("drill-check-btn").classList.remove("hidden");
+      document.getElementById("drill-next-btn").classList.add("hidden");
+    }
+
+    function handleDrillCheck() {
+      if (drillAnswered) return;
+      const results = drillSlots.map((slot) => scoreStrokesAgainstKana(slot.strokes, slot.item.kana));
+      if (results.some((r) => !r.ok)) {
+        document.getElementById("drill-feedback-text").textContent =
+          "Lengkapi gambar di semua 5 kotak terlebih dahulu ya!";
+        return;
+      }
+
+      drillAnswered = true;
+      let roundPass = 0;
+
+      results.forEach((r, idx) => {
+        const slot = drillSlots[idx];
+        const pass = r.score >= 55;
+        if (pass) roundPass++;
+        slot.badgeEl.textContent = `${slot.item.kana} ${r.score}% ${pass ? "✓" : "✕"}`;
+        slot.badgeEl.style.color = pass ? "var(--fg)" : "var(--tone-b-fg)";
+      });
+
+      drillCorrect += roundPass;
+      drillTotal += 5;
+
+      renderAllDrillCanvases();
+      document.getElementById("drill-score").textContent = `${drillCorrect}/${drillTotal}`;
+      document.getElementById("drill-feedback-text").innerHTML = roundPass === 5
+        ? `<strong>⭐⭐⭐ Sempurna!</strong> Semua 5 huruf benar!`
+        : `<strong>Hasil: ${roundPass}/5 benar.</strong> Perhatikan bayangan huruf yang belum pas di kotak!`;
+
+      document.getElementById("drill-check-btn").classList.add("hidden");
+      document.getElementById("drill-next-btn").classList.remove("hidden");
+    }
+
+    document.getElementById("drill-clear-btn").addEventListener("click", () => {
+      if (drillAnswered) return;
+      drillSlots.forEach((slot) => {
+        slot.strokes = [];
+      });
+      renderAllDrillCanvases();
+    });
+
+    document.getElementById("drill-check-btn").addEventListener("click", handleDrillCheck);
+    document.getElementById("drill-next-btn").addEventListener("click", nextDrillRound);
+
     function renderRoadmap() {
       const container = document.getElementById("roadmap-list");
       container.innerHTML = "";
@@ -2408,6 +2631,7 @@
         renderCanvas();
         renderQuizCanvas();
         renderAllWordCanvases();
+        renderAllDrillCanvases();
       });
     }
 
