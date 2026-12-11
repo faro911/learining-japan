@@ -705,6 +705,7 @@
         <button id="mode-hiragana" type="button" class="btn btn-sm btn-primary">あ Hiragana (46)</button>
         <button id="mode-tenten" type="button" class="btn btn-sm">が Tenten &amp; Maru (25)</button>
         <button id="mode-katakana" type="button" class="btn btn-sm">ア Katakana (46)</button>
+        <button id="mode-all-quiz" type="button" class="btn btn-sm hidden">✨ Gabung Semua</button>
       </div>
       <span id="mode-hint" class="mode-hint">Tahap 1: 46 Huruf Dasar</span>
     </div>
@@ -1399,6 +1400,7 @@
 
     let activeTab = "draw";
     let activeScript = "hiragana";
+    let activeQuizScripts = new Set(["hiragana"]);
     const scriptState = {
       hiragana: { packetIdx: 0, charIdx: 0, quizPackets: new Set([0, 1]) },
       tenten: { packetIdx: 0, charIdx: 0, quizPackets: new Set([0, 1]) },
@@ -1735,11 +1737,27 @@
     }
 
     function updateScriptModeButtons() {
+      const isQuizTab = activeTab === "quiz" || activeTab === "wordquiz" || activeTab === "drill5";
+      const allBtn = document.getElementById("mode-all-quiz");
+      if (isQuizTab) allBtn.classList.remove("hidden");
+      else allBtn.classList.add("hidden");
+
       ["hiragana", "tenten", "katakana"].forEach((key) => {
         const btn = document.getElementById(`mode-${key}`);
-        btn.className = key === activeScript ? "btn btn-sm btn-primary" : "btn btn-sm";
+        const isActive = isQuizTab ? activeQuizScripts.has(key) : key === activeScript;
+        const baseLabel = key === "hiragana" ? "あ Hiragana (46)" : key === "tenten" ? "が Tenten & Maru (25)" : "ア Katakana (46)";
+        btn.textContent = isQuizTab && isActive ? `✓ ${baseLabel}` : baseLabel;
+        btn.className = isActive ? "btn btn-sm btn-primary" : "btn btn-sm";
       });
-      document.getElementById("mode-hint").textContent = SCRIPT_MODES[activeScript].hint;
+
+      allBtn.className = `btn btn-sm${isQuizTab ? "" : " hidden"}${activeQuizScripts.size === 3 ? " btn-primary" : ""}`;
+      if (isQuizTab) {
+        document.getElementById("mode-hint").textContent = activeQuizScripts.size > 1
+          ? `Gabungan ${activeQuizScripts.size} jenis • Atur paket: ${SCRIPT_MODES[activeScript].label}`
+          : SCRIPT_MODES[activeScript].hint;
+      } else {
+        document.getElementById("mode-hint").textContent = SCRIPT_MODES[activeScript].hint;
+      }
     }
 
     function updateUI() {
@@ -1800,7 +1818,21 @@
     }
 
     function selectScriptMode(modeKey) {
-      activeScript = modeKey;
+      const isQuizTab = activeTab === "quiz" || activeTab === "wordquiz" || activeTab === "drill5";
+      if (isQuizTab) {
+        if (activeQuizScripts.has(modeKey)) {
+          if (activeQuizScripts.size > 1) {
+            activeQuizScripts.delete(modeKey);
+            if (activeScript === modeKey) activeScript = [...activeQuizScripts][0];
+          }
+        } else {
+          activeQuizScripts.add(modeKey);
+          activeScript = modeKey;
+        }
+      } else {
+        activeScript = modeKey;
+      }
+
       strokes = [];
       setGradeDisplay(
         "Siap Berlatih ✍️",
@@ -1824,6 +1856,20 @@
     document.getElementById("mode-hiragana").addEventListener("click", () => selectScriptMode("hiragana"));
     document.getElementById("mode-tenten").addEventListener("click", () => selectScriptMode("tenten"));
     document.getElementById("mode-katakana").addEventListener("click", () => selectScriptMode("katakana"));
+    document.getElementById("mode-all-quiz").addEventListener("click", () => {
+      activeQuizScripts = new Set(["hiragana", "tenten", "katakana"]);
+      updateScriptModeButtons();
+      if (activeTab === "quiz") {
+        renderQuizPacketToggles();
+        nextQuizQuestion();
+      } else if (activeTab === "wordquiz") {
+        renderWordPacketToggles();
+        nextWordQuestion();
+      } else if (activeTab === "drill5") {
+        renderDrillPacketToggles();
+        nextDrillRound();
+      }
+    });
 
     document.getElementById("packet-select").addEventListener("change", (e) => selectPacket(Number(e.target.value)));
 
@@ -1913,14 +1959,18 @@
       }
 
       if (mode === "draw") {
+        updateScriptModeButtons();
         renderCanvas();
       } else if (mode === "quiz") {
+        updateScriptModeButtons();
         renderQuizPacketToggles();
         nextQuizQuestion();
       } else if (mode === "wordquiz") {
+        updateScriptModeButtons();
         renderWordPacketToggles();
         nextWordQuestion();
       } else if (mode === "drill5") {
+        updateScriptModeButtons();
         renderDrillPacketToggles();
         nextDrillRound();
       }
@@ -1942,13 +1992,21 @@
     }
 
     function getQuizPool() {
-      const packets = getCurrentPackets();
-      const selected = getCurrentState().quizPackets;
+      const scripts = activeTab === "draw" ? [activeScript] : [...activeQuizScripts];
       const pool = [];
-      packets.forEach((pkt, idx) => {
-        if (selected.has(idx)) pool.push(...pkt.items);
+      scripts.forEach((sKey) => {
+        const packets = SCRIPT_MODES[sKey].packets;
+        const selected = scriptState[sKey].quizPackets;
+        const shortTag = sKey === "hiragana" ? "Hiragana" : sKey === "tenten" ? "Tenten" : "Katakana";
+        packets.forEach((pkt, idx) => {
+          if (selected.has(idx)) {
+            pkt.items.forEach((it) => pool.push({ ...it, script: sKey, scriptLabel: shortTag }));
+          }
+        });
       });
-      return pool.length > 0 ? pool : packets[0].items;
+      return pool.length > 0
+        ? pool
+        : SCRIPT_MODES.hiragana.packets[0].items.map((it) => ({ ...it, script: "hiragana", scriptLabel: "Hiragana" }));
     }
 
     function renderPacketToggleGrid(containerId, onChangeFn) {
@@ -2026,7 +2084,9 @@
       quizStrokes = [];
       updateQuizModeButtons();
       const pool = getQuizPool();
-      const modeItems = getCurrentPackets().flatMap((p) => p.items);
+      const modeItems = [...activeQuizScripts].flatMap((s) =>
+        SCRIPT_MODES[s].packets.flatMap((p) => p.items)
+      );
 
       const lastKana = currentQuiz ? currentQuiz.target.kana : null;
       const target = pickFromDeck(quizDeck, pool, lastKana, (it) => it.kana);
@@ -2059,12 +2119,13 @@
       hintText.classList.add("hidden");
       hintBtn.classList.remove("hidden");
 
+      const tag = activeQuizScripts.size > 1 ? ` (${target.scriptLabel})` : "";
       if (mode === "kana-to-romaji") {
-        promptLabel.textContent = quizPreferOptions ? "Pilih bacaan huruf ini:" : "Ketik bacaan huruf ini:";
+        promptLabel.textContent = (quizPreferOptions ? "Pilih bacaan" : "Ketik bacaan") + tag + ":";
         promptMain.textContent = target.kana;
         promptMain.style.fontSize = "64px";
       } else {
-        promptLabel.textContent = quizPreferOptions ? "Pilih huruf yang tepat untuk:" : "Gambar huruf Jepang untuk:";
+        promptLabel.textContent = (quizPreferOptions ? "Pilih huruf" : "Gambar huruf") + tag + " untuk:";
         promptMain.textContent = `"${target.romaji.toUpperCase()}"`;
         promptMain.style.fontSize = "36px";
       }
@@ -2243,17 +2304,26 @@
     });
 
     function getAvailableWords() {
-      const selectedChars = new Set(getQuizPool().map((it) => it.kana));
-      const bank = WORD_BANK[activeScript] || [];
-      if (activeScript === "tenten") {
-        const baseHira = new Set(SCRIPT_MODES.hiragana.packets.flatMap((p) => p.items.map((it) => it.kana)));
-        return bank.filter((w) => {
+      const scripts = [...activeQuizScripts];
+      const words = [];
+      const baseHira = new Set(SCRIPT_MODES.hiragana.packets.flatMap((p) => p.items.map((it) => it.kana)));
+      scripts.forEach((sKey) => {
+        const selectedChars = new Set(
+          SCRIPT_MODES[sKey].packets
+            .filter((_, idx) => scriptState[sKey].quizPackets.has(idx))
+            .flatMap((p) => p.items.map((it) => it.kana))
+        );
+        const bank = WORD_BANK[sKey] || [];
+        const shortTag = sKey === "hiragana" ? "Hiragana" : sKey === "tenten" ? "Tenten" : "Katakana";
+        bank.forEach((w) => {
           const chars = [...w.kana];
-          return chars.every((ch) => selectedChars.has(ch) || baseHira.has(ch)) &&
-                 chars.some((ch) => selectedChars.has(ch));
+          const ok = sKey === "tenten"
+            ? chars.every((ch) => selectedChars.has(ch) || baseHira.has(ch)) && chars.some((ch) => selectedChars.has(ch))
+            : chars.every((ch) => selectedChars.has(ch));
+          if (ok) words.push({ ...w, script: sKey, scriptLabel: shortTag });
         });
-      }
-      return bank.filter((w) => [...w.kana].every((ch) => selectedChars.has(ch)));
+      });
+      return words;
     }
 
     function renderWordPacketToggles() {
@@ -2290,7 +2360,9 @@
       currentWord = pickFromDeck(wordDeck, words, lastWordKana, (w) => w.kana);
       document.getElementById("word-pool-count").textContent = `${words.length} Kata (Sisa ${wordDeck.length})`;
 
-      document.getElementById("word-prompt-romaji").textContent = currentWord.romaji.toUpperCase();
+      document.getElementById("word-prompt-romaji").textContent = activeQuizScripts.size > 1
+        ? `${currentWord.romaji.toUpperCase()} [${currentWord.scriptLabel}]`
+        : currentWord.romaji.toUpperCase();
       document.getElementById("word-prompt-meaning").textContent = "(tebak artinya...)";
       renderWordBackground();
 
@@ -2482,7 +2554,8 @@
         romajiLabel.style.fontSize = "14px";
         romajiLabel.style.fontWeight = "800";
         romajiLabel.style.textTransform = "uppercase";
-        romajiLabel.textContent = item.romaji;
+        const shortScript = item.scriptLabel === "Hiragana" ? "Hira" : item.scriptLabel === "Tenten" ? "Ten" : "Kata";
+        romajiLabel.textContent = activeQuizScripts.size > 1 ? `${item.romaji} (${shortScript})` : item.romaji;
 
         const frame = document.createElement("div");
         frame.className = "drill-canvas-frame";
